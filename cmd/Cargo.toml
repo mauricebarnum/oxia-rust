@@ -22,14 +22,14 @@ name = "oxia-cmd"
 path = "src/main.rs"
 
 [dependencies]
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 async-trait = "0.1.92"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
-bytes = "1.12.1"
-clap = { version = "4.6.7", features = ["derive"] }
-clap_complete = "4.6.11"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
 futures-util = { version = "0.3.34", default-features = false }
-const-hex = { version = "1.19", default-features = false, features = ["std"] }
+const-hex = { version = "1.20", default-features = false, features = ["std"] }
 mauricebarnum-oxia-client = { path = "../client", features = ["metrics"] }
 opentelemetry = { version = "0.33.1", default-features = false, features = [
     "metrics",
@@ -42,7 +42,7 @@ opentelemetry-proto = { version = "0.33.1", default-features = false, features =
     "metrics",
     "with-serde",
 ] }
-prost = { version = "0.14.5", default-features = false, features = ["std"] }
+prost = { version = "0.14.6", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 rustyline = { version = "19.0.0", default-features = false }
 shlex = "2.0.1"
@@ -59,7 +59,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
     "env-filter",
     "fmt",
 ] }
-jiff = { version = "1.0.1", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

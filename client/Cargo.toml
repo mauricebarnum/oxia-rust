@@ -11,18 +11,18 @@ tokio = { version = "1.54.1", features = ["sync", "rt", "time", "macros"] }
 tokio-stream = { version = "0.1.19", default-features = false }
 tonic = { version = "0.14.9", default-features = false, features = ["channel"] }
 thiserror = "2.0.21"
-bytes = "1.12.1"
+bytes = "1.12.2"
 tracing = "0.1.44"
 futures-core = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false, features = [
     "alloc",
 ] }
 getrandom = "0.4.3"
-rand = "0.10.3"
-xxhash-rust = { version = "0.8.19", default-features = false, features = [
+rand = "0.10.4"
+xxhash-rust = { version = "0.8.21", default-features = false, features = [
     "xxh3",
 ] }
-backon = { version = "1.6.0", default-features = false, features = [
+backon = { version = "1.7.0", default-features = false, features = [
     "std",
     "tokio-sleep",
 ] }
@@ -33,8 +33,8 @@ bon = { version = "3.10.3", default-features = false, features = [
     "implied-bounds",
 ] }
 fastrand = "2.5.0"
-prost = { version = "0.14.5", default-features = false, features = ["std"] }
-prost-types = "0.14.5"
+prost = { version = "0.14.6", default-features = false, features = ["std"] }
+prost-types = "0.14.6"
 opentelemetry = { version = "0.33.1", default-features = false, features = [
     "metrics",
 ], optional = true }
@@ -67,7 +67,7 @@ test-log = { version = "0.2.21", default-features = false, features = [
 ] }
 oxia-bin-util = { path = "../oxia-bin-util" }
 tempfile = "3.27.0"
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 rustix = { version = "1.1", default-features = false, features = [
     "process",
     "std",
@@ -76,7 +76,7 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
     "metrics",
     "testing",
 ] }
-jiff = { version = "1.0.1", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 
 [[bench]]
 name = "shard_lookup"
