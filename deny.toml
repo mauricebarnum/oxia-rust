@@ -1,9 +1,7 @@
 # ci/deny.toml
 
 [graph]
-# Keep this false unless CI explicitly wants to audit every optional feature.
-# You can still pass --all-features on the command line for a separate job.
-all-features = false
+all-features = true
 no-default-features = false
 
 [output]
