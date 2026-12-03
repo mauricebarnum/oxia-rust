@@ -11,8 +11,7 @@ feature-depth = 1
 
 [advisories]
 # Leave empty unless you have a documented exception.
-ignore = [
-]
+ignore = []
 
 # Fail CI if Cargo.lock contains a yanked crate.
 yanked = "deny"
@@ -37,6 +36,7 @@ allow = [
     "Unlicense",
     "Zlib",
 ]
+unused-allowed-license = "allow"
 
 confidence-threshold = 0.8
 
@@ -49,8 +49,7 @@ exceptions = [
 
 [licenses.private]
 ignore = false
-registries = [
-]
+registries = []
 
 [bans]
 # Duplicate transitive versions are often normal Rust ecosystem churn.
@@ -65,17 +64,13 @@ highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 
-allow = [
-]
+allow = []
 
-deny = [
-]
+deny = []
 
-skip = [
-]
+skip = []
 
-skip-tree = [
-]
+skip-tree = []
 
 [sources]
 # Only crates.io registry dependencies should appear unless explicitly allowed.
@@ -84,17 +79,11 @@ unknown-registry = "deny"
 # Git dependencies can be legitimate, but should remain visible.
 unknown-git = "warn"
 
-allow-registry = [
-    "https://github.com/rust-lang/crates.io-index",
-]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
-allow-git = [
-]
+allow-git = []
 
 [sources.allow-org]
-github = [
-]
-gitlab = [
-]
-bitbucket = [
-]
+github = []
+gitlab = []
+bitbucket = []
