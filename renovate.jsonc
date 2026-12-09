@@ -4,14 +4,12 @@
     "config:recommended",
     "helpers:pinGitHubActionDigests"
   ],
-  "ignorePaths": [
-    "ext/oxia/**"
-  ],
+  "ignorePaths": ["ext/oxia/**"],
   "packageRules": [
     {
+      "groupName": "GitHub Actions",
       "matchManagers": ["github-actions"],
-      "automerge": false,
-      "semanticCommits": true
+      "schedule": ["* * 1 * *"]
     },
     {
       "matchManagers": ["cargo"],
