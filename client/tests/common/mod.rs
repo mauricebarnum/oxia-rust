@@ -866,6 +866,10 @@ impl TestCluster {
         trace_err!(
             self.wait_for_restarted_node(index, CLUSTER_PHASE_TIMEOUT)
                 .await
+        )?;
+        trace_err!(
+            self.wait_for_assignment_streams(CLUSTER_PHASE_TIMEOUT)
+                .await
         )
     }
 
