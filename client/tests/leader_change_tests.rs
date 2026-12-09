@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use mauricebarnum_oxia_client::Client;
+use mauricebarnum_oxia_client::PutOptions;
 use mauricebarnum_oxia_client::batch_get;
 use mauricebarnum_oxia_client::config;
 use tokio::sync::Barrier;
@@ -298,6 +299,70 @@ async fn test_concurrent_ops_during_kill() -> anyhow::Result<()> {
             handle
                 .await
                 .unwrap_or_else(|e| panic!("task {i} panicked: {e}"));
+        }
+
+        Ok::<_, anyhow::Error>(())
+    });
+    timeout.await??;
+    Ok(())
+}
+
+/// Ephemeral keys and their backing session heartbeats survive a leader kill.
+///
+/// With RF=3, sessions are replicated and the shard client's heartbeat task
+/// looks up the current leader dynamically via `LeaderDirectory`. After a
+/// server is killed, heartbeats must reach the newly elected leader so
+/// ephemeral keys remain alive well past `session_timeout`.
+#[test_log::test(tokio::test)]
+async fn test_ephemeral_session_survives_leader_kill() -> anyhow::Result<()> {
+    let timeout = tokio::time::timeout(Duration::from_mins(2), async {
+        let session_timeout = Duration::from_secs(2);
+        let mut cluster = TestCluster::start(3, 3, 4).await?;
+        let builder = config::Config::builder()
+            .max_parallel_requests(4)
+            .request_timeout(Duration::from_secs(30))
+            .session_timeout(session_timeout)
+            .retry(config::RetryConfig::new(10, Duration::from_millis(200)))
+            .retry_on_stale_shard_map(true);
+        let client = cluster
+            .connect_with(builder)
+            .await
+            .expect("cluster connect failed");
+
+        let ephemeral_opts = PutOptions::builder().ephemeral(true).build();
+        for i in 0..16 {
+            let key = format!("lc-eph-{i:02}");
+            trace_err!(
+                client
+                    .put_with_options(&key, format!("val-{i}"), ephemeral_opts.clone())
+                    .await
+            )?;
+        }
+        cluster.wait_for_replication().await?;
+
+        // Kill server 1 — some shards lose their leader and elect a new one.
+        cluster.kill_server(1)?;
+
+        // Wait longer than 2x session_timeout to prove heartbeats keep sessions
+        // alive on the new shard leaders.
+        tokio::time::sleep(session_timeout.mul_f32(2.5)).await;
+
+        for i in 0..16 {
+            let key = format!("lc-eph-{i:02}");
+            let r = trace_err!(client.get(&key).await)?
+                .unwrap_or_else(|| panic!("ephemeral key {key} expired after leader failover"));
+            assert_eq!(r.value.as_deref(), Some(format!("val-{i}").as_bytes()));
+            assert!(r.version.is_ephemeral());
+        }
+
+        // Subsequent ephemeral puts must also succeed on the surviving session.
+        for i in 16..24 {
+            let key = format!("lc-eph-{i:02}");
+            trace_err!(
+                client
+                    .put_with_options(&key, format!("val-{i}"), ephemeral_opts.clone())
+                    .await
+            )?;
         }
 
         Ok::<_, anyhow::Error>(())

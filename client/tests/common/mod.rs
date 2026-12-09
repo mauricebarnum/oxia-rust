@@ -180,7 +180,7 @@ impl TestServerArgs {
 pub struct TestServer {
     pub data_dir: TempDir,
     args: TestServerArgs,
-    process: Child,
+    process: Option<Child>,
 }
 
 #[allow(dead_code)]
@@ -199,7 +199,7 @@ impl TestServer {
         Ok(Self {
             data_dir,
             args,
-            process,
+            process: Some(process),
         })
     }
 
@@ -208,14 +208,22 @@ impl TestServer {
     }
 
     pub fn shutdown(&mut self) -> anyhow::Result<()> {
-        self.process.kill()?;
-        self.process.wait()?;
+        if let Some(mut process) = self.process.take() {
+            process.kill()?;
+            process.wait()?;
+        }
+        Ok(())
+    }
+
+    pub fn start_again(&mut self) -> anyhow::Result<()> {
+        assert!(self.process.is_none(), "server is still running");
+        self.process = Some(trace_err!(self.args.start())?);
         Ok(())
     }
 
     pub fn restart(&mut self) -> anyhow::Result<()> {
         trace_err!(self.shutdown())?;
-        self.process = trace_err!(self.args.start())?;
+        trace_err!(self.start_again())?;
         Ok(())
     }
 
