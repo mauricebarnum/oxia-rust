@@ -9,8 +9,11 @@
   "ignorePaths": ["ext/oxia/**"],
 
   "minimumReleaseAge": "7 days",
-  // Disable presets that set a lower minimum release age and override the global setting
-  "ignorePresets": ["security:minimumReleaseAgeNpm"],
+ 
+  "ignorePresets": [
+    "security:minimumReleaseAgeNpm", // set's a lower minimumReleaseAge
+    ":pinDevDependencies"
+  ],
   
   "packageRules": [
     {
