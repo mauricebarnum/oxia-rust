@@ -2,7 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:best-practices",
-    "helpers:pinGitHubActionDigests"
+    "helpers:pinGitHubActionDigests",
+    ":combinePatchMinorReleases",
+    ":docker"
   ],
   "ignorePaths": ["ext/oxia/**"],
 
@@ -56,6 +58,7 @@
   ],
   "enabledManagers": [
     "cargo",
+    "dockerfile",
     "github-actions"
   ]
 }
