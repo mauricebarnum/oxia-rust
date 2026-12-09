@@ -55,7 +55,7 @@ zstd = ["tonic/zstd", "mauricebarnum-oxia-common/zstd", "_compression_enabled"]
 _compression_enabled = []
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = [
     "ansi",
     "env-filter",
