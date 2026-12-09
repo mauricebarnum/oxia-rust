@@ -17,14 +17,69 @@
 #![cfg(not(miri))]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use mauricebarnum_oxia_client::Client;
 use mauricebarnum_oxia_client::config;
 use mauricebarnum_oxia_client::discovery::CoordinatorServiceDiscovery;
+use mauricebarnum_oxia_client::discovery::IntoServiceDiscovery;
 use mauricebarnum_oxia_client::discovery::StaticServiceDiscovery;
 
 mod common;
 use common::TestCluster;
+
+/// A client that retries transient failures.
+///
+/// Retries alone are not enough to recover from a killed leader: they only succeed
+/// once the shard assignment task has reconnected through service discovery and
+/// published the new leaders.
+fn failover_config(discovery: impl IntoServiceDiscovery) -> Arc<config::Config> {
+    config::Config::builder()
+        .service_discovery(discovery)
+        .request_timeout(Duration::from_secs(30))
+        .retry(config::RetryConfig::new(10, Duration::from_millis(200)))
+        .retry_on_stale_shard_map(true)
+        .build()
+}
+
+/// Write some keys, kill server 0, then verify every read and write succeeds.
+///
+/// The cluster uses RF=3 with 3 servers, so every shard remains available after
+/// the kill.  Electing the new leaders takes time, though, and until the client
+/// learns about them its requests to the old leader fail; the retries absorb
+/// those failures.
+async fn assert_failover(
+    client: &Client,
+    cluster: &mut TestCluster,
+    prefix: &str,
+) -> anyhow::Result<()> {
+    for i in 0..20 {
+        client
+            .put(format!("{prefix}{i}"), format!("value-{i}"))
+            .await?;
+    }
+
+    tracing::info!("killing server 0");
+    cluster.kill_server(0)?;
+
+    for i in 0..20 {
+        let key = format!("{prefix}{i}");
+        let r = client
+            .get(&key)
+            .await?
+            .unwrap_or_else(|| panic!("key {key} should still exist after failover"));
+        let v = r.value.expect("should have value");
+        assert_eq!(v.as_ref(), format!("value-{i}").as_bytes());
+    }
+
+    for i in 20..30 {
+        client
+            .put(format!("{prefix}{i}"), format!("value-{i}"))
+            .await?;
+    }
+
+    Ok(())
+}
 
 /// Start a 3-server cluster, connect a client with `additional_service_addrs`
 /// pointing to servers 1 and 2, write some keys, kill server 0, and verify
@@ -32,82 +87,14 @@ use common::TestCluster;
 #[test_log::test(tokio::test)]
 async fn test_failover_on_server0_kill() -> anyhow::Result<()> {
     let mut cluster = TestCluster::start(3, 3, 4).await?;
-    let all_addrs = cluster.server_addrs();
 
     // Connect with all server addresses so the client can fail over
-    let cfg = config::Config::builder()
-        .service_discovery(StaticServiceDiscovery::new(all_addrs))
-        .build();
+    let cfg = failover_config(StaticServiceDiscovery::new(cluster.server_addrs()));
 
-    let mut client = Client::new(Arc::clone(&cfg));
+    let mut client = Client::new(cfg);
     client.connect().await?;
 
-    // Write some keys before the kill
-    for i in 0..20 {
-        let key = format!("failover-key-{i}");
-        client.put(&key, format!("value-{i}")).await?;
-    }
-
-    // Kill server 0 — the shard assignment stream was initially connected here
-    tracing::info!("killing server 0");
-    cluster.kill_server(0)?;
-
-    // Verify reads still work (client should have reconnected to server 1 or 2)
-    let mut read_successes = 0u32;
-    let mut read_failures = 0u32;
-    for i in 0..20 {
-        let key = format!("failover-key-{i}");
-        let result = client.get(&key).await;
-        match result {
-            Ok(Some(r)) => {
-                let v = r.value.expect("should have value");
-                assert_eq!(v.as_ref(), format!("value-{i}").as_bytes());
-                read_successes += 1;
-            }
-            Ok(None) => {
-                // Key might have been on server 0's shard — acceptable
-                tracing::warn!(key, "key not found after failover (may be on killed shard)");
-                read_failures += 1;
-            }
-            Err(e) => {
-                tracing::warn!(key, ?e, "error during failover read");
-                read_failures += 1;
-            }
-        }
-    }
-    tracing::info!(read_successes, read_failures, "post-failover read results");
-    assert!(
-        read_successes > 0,
-        "expected at least one successful read after failover"
-    );
-
-    // Verify writes work after failover
-    let mut write_successes = 0u32;
-    let mut write_failures = 0u32;
-    for i in 20..30 {
-        let key = format!("failover-key-{i}");
-        let result = client.put(&key, format!("value-{i}")).await;
-        match result {
-            Ok(_) => {
-                write_successes += 1;
-            }
-            Err(e) => {
-                tracing::warn!(key, ?e, "error during failover write");
-                write_failures += 1;
-            }
-        }
-    }
-    tracing::info!(
-        write_successes,
-        write_failures,
-        "post-failover write results"
-    );
-    assert!(
-        write_successes > 0,
-        "expected at least one successful write after failover"
-    );
-
-    Ok(())
+    assert_failover(&client, &mut cluster, "failover-key-").await
 }
 
 /// Start a 3-server cluster, connect a client with `coordinator_addr` so it
@@ -117,78 +104,12 @@ async fn test_coordinator_bootstrap() -> anyhow::Result<()> {
     let mut cluster = TestCluster::start(3, 3, 4).await?;
 
     // Connect with coordinator_addr for address discovery
-    let cfg = config::Config::builder()
-        .service_discovery(CoordinatorServiceDiscovery::new(
-            cluster.coordinator_admin_addr().to_owned(),
-        ))
-        .build();
+    let cfg = failover_config(CoordinatorServiceDiscovery::new(
+        cluster.coordinator_admin_addr().to_owned(),
+    ));
 
-    let mut client = Client::new(Arc::clone(&cfg));
+    let mut client = Client::new(cfg);
     client.connect().await?;
 
-    // Write keys
-    for i in 0..20 {
-        let key = format!("coord-key-{i}");
-        client.put(&key, format!("value-{i}")).await?;
-    }
-
-    // Kill server 0
-    tracing::info!("killing server 0");
-    cluster.kill_server(0)?;
-
-    // Verify the client recovers via coordinator-discovered addresses
-    let mut read_successes = 0u32;
-    let mut read_failures = 0u32;
-    for i in 0..20 {
-        let key = format!("coord-key-{i}");
-        let result = client.get(&key).await;
-        match result {
-            Ok(Some(r)) => {
-                let v = r.value.expect("should have value");
-                assert_eq!(v.as_ref(), format!("value-{i}").as_bytes());
-                read_successes += 1;
-            }
-            Ok(None) => {
-                tracing::warn!(key, "key not found after failover");
-                read_failures += 1;
-            }
-            Err(e) => {
-                tracing::warn!(key, ?e, "error during failover read");
-                read_failures += 1;
-            }
-        }
-    }
-    tracing::info!(read_successes, read_failures, "post-failover read results");
-    assert!(
-        read_successes > 0,
-        "expected at least one successful read after failover"
-    );
-
-    // Verify new writes work
-    let mut write_successes = 0u32;
-    let mut write_failures = 0u32;
-    for i in 20..30 {
-        let key = format!("coord-key-{i}");
-        let result = client.put(&key, format!("value-{i}")).await;
-        match result {
-            Ok(_) => {
-                write_successes += 1;
-            }
-            Err(e) => {
-                tracing::warn!(key, ?e, "error during failover write");
-                write_failures += 1;
-            }
-        }
-    }
-    tracing::info!(
-        write_successes,
-        write_failures,
-        "post-failover write results"
-    );
-    assert!(
-        write_successes > 0,
-        "expected at least one successful write after failover"
-    );
-
-    Ok(())
+    assert_failover(&client, &mut cluster, "coord-key-").await
 }
