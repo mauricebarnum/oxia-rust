@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
+    "config:best-practices",
     "helpers:pinGitHubActionDigests"
   ],
   "ignorePaths": ["ext/oxia/**"],
@@ -49,10 +49,6 @@
       "description": "CLI argument parsing"
     }
   ],
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": ["* 0 * * 1"]
-  },
   "enabledManagers": [
     "cargo",
     "github-actions"
