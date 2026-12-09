@@ -1971,6 +1971,55 @@ impl Manager {
         }
         Ok((handle, rx))
     }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test() -> (Arc<Self>, TestShardMapHandle) {
+        let shards = Arc::new(ArcSwap::from_pointee(searchable::Shards::default()));
+        let cancel_token = CancellationToken::new();
+        let refresh_signal = Arc::new(Notify::new());
+        let (tx, mut rx) = watch::channel::<ShardMapUpdateResult>(Ok(ShardMapEpoch::new()));
+        rx.borrow_and_update();
+        let task_handle = tokio::spawn(std::future::pending());
+        let manager = Arc::new(Self {
+            shards: Arc::clone(&shards),
+            cancel_token,
+            task_handle,
+            changed: rx,
+            refresh_signal: Arc::clone(&refresh_signal),
+        });
+        let handle = TestShardMapHandle {
+            shards,
+            changed: tx,
+            refresh_signal,
+        };
+        (manager, handle)
+    }
+}
+
+#[cfg(test)]
+pub struct TestShardMapHandle {
+    shards: Arc<ArcSwap<searchable::Shards>>,
+    changed: watch::Sender<ShardMapUpdateResult>,
+    refresh_signal: Arc<Notify>,
+}
+
+#[cfg(test)]
+impl TestShardMapHandle {
+    pub(crate) fn advance_epoch(&self) -> ShardMapEpoch {
+        let next_epoch = self.shards.load().epoch().next();
+        let next = Arc::new(searchable::Shards::new(
+            ShardIdMap::default(),
+            int32_hash_range::Mapper::default(),
+            next_epoch,
+        ));
+        self.shards.store(next);
+        let _ = self.changed.send(Ok(next_epoch));
+        next_epoch
+    }
+
+    pub(crate) async fn wait_for_refresh(&self) {
+        self.refresh_signal.notified().await;
+    }
 }
 
 impl Drop for Manager {
