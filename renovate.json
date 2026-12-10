@@ -9,12 +9,12 @@
   "ignorePaths": ["ext/oxia/**"],
 
   "minimumReleaseAge": "7 days",
- 
+
   "ignorePresets": [
     "security:minimumReleaseAgeNpm", // set's a lower minimumReleaseAge
     ":pinDevDependencies"
   ],
-  
+
   "packageRules": [
     {
       "groupName": "GitHub Actions",
@@ -57,11 +57,13 @@
       "groupName": "clap",
       "groupSlug": "clap",
       "description": "CLI argument parsing"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["ubuntu"],
+      "minimumReleaseAge": null,
+      "schedule": ["before 6am on Monday"]
     }
   ],
-  "enabledManagers": [
-    "cargo",
-    "dockerfile",
-    "github-actions"
-  ]
+  "enabledManagers": ["cargo", "dockerfile", "github-actions"]
 }
