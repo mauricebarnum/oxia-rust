@@ -2,13 +2,13 @@
 ARG CARGO_HOME=/root/.cargo
 ARG RUSTUP_HOME=/root/.rustup
 ARG HOME=/root
-ARG RUST_VERSION=1.100.1
+ARG RUST_VERSION=1.100.1-slim@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578
 ARG RUST_VERSION_EXTERNAL_TYPES=nightly-2026-03-20
 ARG RUST_HOST_TRIPLE=aarch64-unknown-linux-gnu
 ARG GO_VERSION=1.27.4
 
 # ===== 1. Toolchain & Tool Preparers =====
-FROM rust:${RUST_VERSION}-slim AS rust-stable-toolchain
+FROM rust:${RUST_VERSION} AS rust-stable-toolchain
 RUN rustup component add clippy
 
 FROM golang:${GO_VERSION} AS go-official
