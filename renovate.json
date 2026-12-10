@@ -1,17 +1,25 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+    "config:best-practices",
+    "helpers:pinGitHubActionDigests",
+    ":combinePatchMinorReleases",
+    ":docker"
   ],
-  "ignorePaths": [
-    "ext/oxia/**"
+  "ignorePaths": ["ext/oxia/**"],
+
+  "minimumReleaseAge": "7 days",
+ 
+  "ignorePresets": [
+    "security:minimumReleaseAgeNpm", // set's a lower minimumReleaseAge
+    ":pinDevDependencies"
   ],
+  
   "packageRules": [
     {
+      "groupName": "GitHub Actions",
       "matchManagers": ["github-actions"],
-      "automerge": false,
-      "semanticCommits": true
+      "schedule": ["* * 1 * *"]
     },
     {
       "matchManagers": ["cargo"],
@@ -51,12 +59,9 @@
       "description": "CLI argument parsing"
     }
   ],
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": ["* 0 * * 1"]
-  },
   "enabledManagers": [
     "cargo",
+    "dockerfile",
     "github-actions"
   ]
 }

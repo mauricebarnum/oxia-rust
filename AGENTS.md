@@ -7,7 +7,7 @@ This guide outlines rules, architecture, testing frameworks, and style constrain
 - **Branches**: ALWAYS work on a dedicated task branch. Check out a new branch before making edits: `git checkout -b <prefix>-<task-name>`. Never modify or push directly to `main` or `origin/main`.
 - **Isolation**: For major changes, draft code in a temporary directory (e.g., `./agent-temp/` or similar) first, review diffs, and confirm before writing to main repository files.
 - **Git Safety**: Stash changes when appropriate to avoid conflicts. No raw commits or pushes without checking compatibility and verifying changes. Do not run destructive git operations.
-- **Commit Annotations**: All commits created with assistance from an AI agent must include an annotation in the commit message body indicating AI assistance (e.g., `Created with assistance from <AssistantName>`).
+- **Commit Annotations**: All commits created with assistance from an AI agent must include an annotation in the commit message body naming both the assistant and the model used (e.g., `Created with assistance from <AssistantName> (<ModelName>)`).
 - **Read-Only Paths**: NEVER modify `./ext/oxia/` (vendored Oxia mirror).
 - **Work in Progress**: Always consider unmerged commits on the current branch. Run `git status` or check diffs relative to upstream tracking branches at the start of a session.
 

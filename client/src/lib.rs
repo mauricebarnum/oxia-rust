@@ -752,7 +752,8 @@ where
 {
     let timeout = config.request_timeout();
     util::with_timeout(timeout, async {
-        let result = op().await;
+        let initial_epoch = shard_manager.map(|sm| sm.epoch());
+        let mut result = op().await;
 
         // Happy path: call just worked
         if result.is_ok() {
@@ -771,11 +772,14 @@ where
 
         // Stale shard map: refresh and retry before falling through to transient retry
         if config.retry_on_stale_shard_map()
-            && let Some(sm) = shard_manager
+            && let Some((sm, initial_epoch)) = shard_manager.zip(initial_epoch)
             && let Err(ref e) = result
             && e.is_wrong_leader()
         {
-            return stale_shard_map_retry(config, sm, &op).await;
+            match stale_shard_map_retry(config, sm, retry_safety, initial_epoch, &op).await {
+                StaleShardMapResult::Done(final_result) => return final_result,
+                StaleShardMapResult::Fallthrough(err) => result = Err(err),
+            }
         }
 
         let Some(retry_config) = config.retry() else {
@@ -795,15 +799,25 @@ where
     .await
 }
 
+enum StaleShardMapResult<R> {
+    Done(Result<R>),
+    Fallthrough(Error),
+}
+
 /// Retry loop for stale shard map (wrong leader) errors.
 ///
-/// Each iteration: capture epoch → trigger refresh → wait for update → retry op.
+/// Each iteration waits for the shard map to advance past the epoch observed before
+/// the failed attempt, captures the new epoch, and retries `op`.
 /// Bounded by retry attempts (or 1 if no retry config) and the outer request timeout.
+/// Falls through to transient retry if a post-refresh attempt fails with a different
+/// retryable error.
 async fn stale_shard_map_retry<F, Fut, R>(
     config: &Arc<config::Config>,
     shard_manager: &Arc<shard::Manager>,
+    retry_safety: RetrySafety,
+    initial_epoch: ShardMapEpoch,
     op: F,
-) -> Result<R>
+) -> StaleShardMapResult<R>
 where
     Fut: Future<Output = Result<R>> + Send,
     R: Send,
@@ -815,24 +829,34 @@ where
         .filter(|timeout| *timeout > Duration::ZERO)
         .unwrap_or(Duration::from_secs(30));
 
+    let mut epoch = initial_epoch;
     for _ in 0..max_attempts {
-        let epoch = shard_manager.epoch();
-        shard_manager.trigger_refresh();
-        shard_manager.wait_for_update(epoch, wait_timeout).await?;
+        if shard_manager.epoch() <= epoch {
+            shard_manager.trigger_refresh();
+        }
+        if let Err(err) = shard_manager.wait_for_update(epoch, wait_timeout).await {
+            return StaleShardMapResult::Done(Err(err));
+        }
 
+        epoch = shard_manager.epoch();
         let result = op().await;
 
-        #[allow(clippy::match_same_arms)]
-        match &result {
-            Ok(_) => return result,
-            Err(Error::RequestTimeout) => return result,
+        match result {
+            Ok(val) => return StaleShardMapResult::Done(Ok(val)),
             Err(e) if e.is_wrong_leader() => {}
-            Err(_) => return result,
+            Err(e) if retry_safety.should_retry(&e) => return StaleShardMapResult::Fallthrough(e),
+            Err(e) => return StaleShardMapResult::Done(Err(e)),
         }
     }
 
     // Final attempt after exhausting retry budget
-    op().await
+    match op().await {
+        Ok(val) => StaleShardMapResult::Done(Ok(val)),
+        Err(e) if !e.is_wrong_leader() && retry_safety.should_retry(&e) => {
+            StaleShardMapResult::Fallthrough(e)
+        }
+        Err(e) => StaleShardMapResult::Done(Err(e)),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1847,6 +1871,223 @@ mod tests {
 
         assert!(matches!(result, Err(Error::RequestTimeout)));
         assert_eq!(2, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_falls_through_to_transient_retry() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry(config::RetryConfig::new(3, Duration::from_millis(1)))
+            .retry_on_stale_shard_map(true)
+            .build();
+        let (manager, handle) = shard::Manager::new_for_test();
+        let refresher = tokio::spawn(async move {
+            handle.wait_for_refresh().await;
+            handle.advance_epoch();
+        });
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::NonIdempotent, {
+            let count = Arc::clone(&count);
+            move || {
+                let count = Arc::clone(&count);
+                async move {
+                    match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        0 => Err(OxiaRpcError::NodeIsNotLeader.into()),
+                        1 => Err(OxiaRpcError::NotInitialized.into()),
+                        _ => Ok("recovered"),
+                    }
+                }
+            }
+        })
+        .await;
+
+        refresher.await.unwrap();
+        assert_eq!(result?, "recovered");
+        assert_eq!(3, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_does_not_retry_non_retryable_error() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry(config::RetryConfig::new(3, Duration::from_millis(1)))
+            .retry_on_stale_shard_map(true)
+            .build();
+        let (manager, handle) = shard::Manager::new_for_test();
+        let refresher = tokio::spawn(async move {
+            handle.wait_for_refresh().await;
+            handle.advance_epoch();
+        });
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::NonIdempotent, {
+            let count = Arc::clone(&count);
+            move || {
+                let count = Arc::clone(&count);
+                async move {
+                    match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        0 => Err::<(), _>(OxiaRpcError::NodeIsNotLeader.into()),
+                        _ => Err(OxiaError::KeyNotFound.into()),
+                    }
+                }
+            }
+        })
+        .await;
+
+        refresher.await.unwrap();
+        assert!(matches!(result, Err(Error::Oxia(OxiaError::KeyNotFound))));
+        assert_eq!(2, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_does_not_double_retry_wrong_leader() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry(config::RetryConfig::new(2, Duration::from_millis(1)))
+            .retry_on_stale_shard_map(true)
+            .build();
+        let (manager, handle) = shard::Manager::new_for_test();
+        let refresher = tokio::spawn(async move {
+            for _ in 0..2 {
+                handle.wait_for_refresh().await;
+                handle.advance_epoch();
+            }
+        });
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::Idempotent, {
+            let count = Arc::clone(&count);
+            move || {
+                let count = Arc::clone(&count);
+                async move {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Err::<(), _>(OxiaRpcError::NodeIsNotLeader.into())
+                }
+            }
+        })
+        .await;
+
+        refresher.await.unwrap();
+        assert!(matches!(
+            result,
+            Err(Error::OxiaRpc(OxiaRpcError::NodeIsNotLeader))
+        ));
+        assert_eq!(4, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_wait_timeout_does_not_fall_through() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry(config::RetryConfig::new(3, Duration::from_millis(1)))
+            .retry_on_stale_shard_map(true)
+            .request_timeout(Duration::from_millis(20))
+            .build();
+        let (manager, _handle) = shard::Manager::new_for_test();
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::Idempotent, {
+            let count = Arc::clone(&count);
+            move || {
+                let count = Arc::clone(&count);
+                async move {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Err::<(), _>(OxiaRpcError::NodeIsNotLeader.into())
+                }
+            }
+        })
+        .await;
+
+        assert!(matches!(result, Err(Error::RequestTimeout)));
+        assert_eq!(1, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_uses_pre_call_epoch() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry_on_stale_shard_map(true)
+            .request_timeout(Duration::from_millis(200))
+            .build();
+        let (manager, handle) = shard::Manager::new_for_test();
+        let handle = Arc::new(handle);
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::NonIdempotent, {
+            let count = Arc::clone(&count);
+            let handle = Arc::clone(&handle);
+            move || {
+                let count = Arc::clone(&count);
+                let handle = Arc::clone(&handle);
+                async move {
+                    match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        0 => {
+                            // Simulate a shard assignment update arriving while the first RPC is
+                            // in flight before the old leader replies with wrong-leader.
+                            handle.advance_epoch();
+                            Err(OxiaRpcError::NodeIsNotLeader.into())
+                        }
+                        _ => Ok("recovered"),
+                    }
+                }
+            }
+        })
+        .await;
+
+        assert_eq!(result?, "recovered");
+        assert_eq!(2, count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(())
+    }
+
+    #[test_log::test(tokio::test)]
+    #[cfg_attr(miri, ignore)]
+    async fn execute_with_retry_stale_shard_map_uses_pre_call_epoch_across_retries() -> Result<()> {
+        let config = config::Config::builder()
+            .service_addr("localhost:1234")
+            .retry(config::RetryConfig::new(2, Duration::from_millis(1)))
+            .retry_on_stale_shard_map(true)
+            .request_timeout(Duration::from_millis(200))
+            .build();
+        let (manager, handle) = shard::Manager::new_for_test();
+        let handle = Arc::new(handle);
+        let count = Arc::new(AtomicUsize::new(0));
+
+        let result = execute_with_retry(&config, Some(&manager), RetrySafety::NonIdempotent, {
+            let count = Arc::clone(&count);
+            let handle = Arc::clone(&handle);
+            move || {
+                let count = Arc::clone(&count);
+                let handle = Arc::clone(&handle);
+                async move {
+                    match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                        0 => {
+                            handle.advance_epoch();
+                            Err(OxiaRpcError::NodeIsNotLeader.into())
+                        }
+                        1 => {
+                            handle.advance_epoch();
+                            Err(OxiaRpcError::InvalidStatus.into())
+                        }
+                        _ => Ok("recovered"),
+                    }
+                }
+            }
+        })
+        .await;
+
+        assert_eq!(result?, "recovered");
+        assert_eq!(3, count.load(std::sync::atomic::Ordering::Relaxed));
         Ok(())
     }
 }
