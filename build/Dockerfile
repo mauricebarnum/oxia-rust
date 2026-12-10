@@ -73,7 +73,7 @@ RUN if [ -z "${NIGHTLY_STAMP}" ]; then \
     rustc +nightly -vV > /etc/rust-nightly-version
 
 # ===== 2. OS Base Stage =====
-FROM ubuntu:26.04 AS os-base
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS os-base
 ARG CARGO_HOME
 ARG RUSTUP_HOME
 ARG RUST_VERSION_EXTERNAL_TYPES
