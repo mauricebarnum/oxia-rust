@@ -9,6 +9,7 @@
   "ignorePaths": ["ext/oxia/**"],
 
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgePackageManagerSync": true,
 
   "ignorePresets": [
     "security:minimumReleaseAgeNpm", // set's a lower minimumReleaseAge
@@ -23,40 +24,9 @@
     },
     {
       "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "all non-major dependencies",
-      "groupSlug": "cargo-non-major"
-    },
-    {
-      "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["major"],
-      "groupName": "all major dependencies",
-      "groupSlug": "cargo-major",
-      "dependencyDashboardApproval": true
-    },
-    {
-      "matchPackageNames": ["/^tonic/", "/^prost/"],
-      "groupName": "tonic/prost",
-      "groupSlug": "tonic-prost",
-      "description": "gRPC code generation and runtime"
-    },
-    {
-      "matchPackageNames": ["/^tokio/"],
-      "groupName": "tokio",
-      "groupSlug": "tokio",
-      "description": "async runtime and utilities"
-    },
-    {
-      "matchPackageNames": ["/^tracing/"],
-      "groupName": "tracing",
-      "groupSlug": "tracing",
-      "description": "structured logging and diagnostics"
-    },
-    {
-      "matchPackageNames": ["/^clap/"],
-      "groupName": "clap",
-      "groupSlug": "clap",
-      "description": "CLI argument parsing"
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "enabled": false,
+      "description": "Use lock-file maintenance for non-breaking Cargo updates"
     },
     {
       "matchManagers": ["dockerfile"],
