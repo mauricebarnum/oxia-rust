@@ -45,6 +45,7 @@ inherits = "dev"
 debug = "line-tables-only" # Enough for backtraces, keeps compile fast
 incremental = false        # Enables sccache, matches dev
 codegen-units = 256        # Fast parallel compilation
+trim-paths = "all"
 
 [profile.ci-debug.package."*"]
 opt-level = 3
@@ -61,3 +62,4 @@ opt-level = 2              # Good optimization, faster compile than 3
 debug-assertions = true    # Catch bugs in CI
 overflow-checks = true     # Catch arithmetic bugs
 strip = "none"
+trim-paths = "all"
