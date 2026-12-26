@@ -30,6 +30,10 @@ list-docker:
 list-rust:
     act --list -W .github/workflows/rust.yml
 
+# List all jobs in rust-msrv.yml
+list-msrv:
+    act --list -W .github/workflows/rust-msrv.yml
+
 # Dry-run push event on docker-image.yml (checks job structure, no execution)
 dry-docker-push:
     act -n push -W .github/workflows/docker-image.yml
@@ -46,8 +50,16 @@ dry-rust-push:
 dry-rust-pr:
     act -n pull_request -W .github/workflows/rust.yml
 
+# Dry-run push event on rust-msrv.yml
+dry-msrv-push:
+    act -n push -W .github/workflows/rust-msrv.yml
+
+# Dry-run PR event on rust-msrv.yml
+dry-msrv-pr:
+    act -n pull_request -W .github/workflows/rust-msrv.yml
+
 # Run all dry-run checks (fast, no auth needed)
-check: dry-docker-push dry-docker-pr dry-rust-push dry-rust-pr
+check: dry-docker-push dry-docker-pr dry-rust-push dry-rust-pr dry-msrv-push dry-msrv-pr
     @echo "All dry-run checks passed"
 
 # ── Level 3: Local Docker image build (no GHCR push needed) ─────────────────
@@ -62,6 +74,8 @@ docker-build:
 docker-smoke: docker-build
     @echo "=== rustc ==="
     docker run --rm {{LOCAL_IMAGE}} rustc --version
+    @echo "=== rustc (MSRV) ==="
+    docker run --rm {{LOCAL_IMAGE}} sh -c 'rustc +"$RUST_VERSION_MSRV" --version'
     @echo "=== cargo nextest ==="
     docker run --rm {{LOCAL_IMAGE}} cargo nextest --version
     @echo "=== protoc ==="

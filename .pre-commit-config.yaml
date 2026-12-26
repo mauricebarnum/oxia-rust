@@ -48,7 +48,7 @@ repos:
     hooks:
       - id: cargo-check-external-types
         name: Cargo Check External Types
-        entry: cd client && cargo +nightly-2025-10-18 check-external-types
+        entry: bash -c 'cd client && ../build/check-external-types.sh --all-features'
         language: system
         files: \.rs$
         pass_filenames: false
