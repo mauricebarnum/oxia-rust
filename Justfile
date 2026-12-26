@@ -1,4 +1,5 @@
 rust_version_external_types := env('RUST_VERSION_EXTERNAL_TYPES', 'nightly-2026-03-20')
+rust_version_msrv := env('RUST_VERSION_MSRV', '1.100.0')
 
 default: build
 
@@ -25,11 +26,14 @@ check:
     cargo check --all-targets --all-features
     cargo check --all-targets --features gzip
 
+check-msrv:
+    cargo +{{rust_version_msrv}} check --all-targets --all-features
+
 lint:
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --features gzip
-    cd client && cargo +{{rust_version_external_types}} check-external-types --all-features
+    cd client && RUST_VERSION_EXTERNAL_TYPES={{rust_version_external_types}} ../build/check-external-types.sh --all-features
 
 install-check-external-types:
     rustup toolchain install {{rust_version_external_types}} --profile minimal

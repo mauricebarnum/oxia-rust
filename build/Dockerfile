@@ -3,6 +3,7 @@ ARG CARGO_HOME=/root/.cargo
 ARG RUSTUP_HOME=/root/.rustup
 ARG HOME=/root
 ARG RUST_VERSION=1.100.1-slim@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578
+ARG RUST_VERSION_MSRV=1.100.0
 ARG RUST_VERSION_EXTERNAL_TYPES=nightly-2026-03-20
 ARG RUST_HOST_TRIPLE=aarch64-unknown-linux-gnu
 ARG GO_VERSION=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
@@ -26,6 +27,13 @@ FROM rust-stable-toolchain AS rust-external-types-toolchain
 ARG RUST_VERSION_EXTERNAL_TYPES
 RUN rustup toolchain install "${RUST_VERSION_EXTERNAL_TYPES}" --profile minimal && \
     cargo +"${RUST_VERSION_EXTERNAL_TYPES}" install cargo-check-external-types
+
+FROM rust-stable-toolchain AS rust-msrv-toolchain
+ARG RUST_VERSION_MSRV
+ARG RUST_HOST_TRIPLE
+RUN rustup toolchain install "${RUST_VERSION_MSRV}" --profile minimal && \
+    { test -d "/usr/local/rustup/toolchains/${RUST_VERSION_MSRV}-${RUST_HOST_TRIPLE}" || \
+    { echo "ERROR: no toolchain dir for ${RUST_VERSION_MSRV}-${RUST_HOST_TRIPLE}; check RUST_HOST_TRIPLE"; exit 1; }; }
 
 # Nightly + miri. This stage is a leaf: only build-miri and final-filesystem
 # consume it. NIGHTLY_STAMP is a cache key supplied by CI (e.g. the nightly
@@ -194,10 +202,16 @@ FROM scratch AS final-filesystem
 ARG CARGO_HOME
 ARG RUSTUP_HOME
 ARG RUST_HOST_TRIPLE
+ARG RUST_VERSION_MSRV
 
 COPY --from=os-base / /
 COPY --from=final-cargo-home ${CARGO_HOME} ${CARGO_HOME}
 COPY --from=source-context ${RUSTUP_HOME} ${RUSTUP_HOME}
+# MSRV toolchain is copied from its own leaf stage so changing RUST_VERSION_MSRV
+# does not invalidate cargo-fetch, build-ci, build-ci-debug, or build-miri.
+COPY --from=rust-msrv-toolchain \
+    /usr/local/rustup/toolchains/${RUST_VERSION_MSRV}-${RUST_HOST_TRIPLE} \
+    ${RUSTUP_HOME}/toolchains/${RUST_VERSION_MSRV}-${RUST_HOST_TRIPLE}
 # Nightly toolchain goes in after the stable rustup dir; record which nightly it is.
 COPY --from=rust-nightly-miri-toolchain \
     /usr/local/rustup/toolchains/nightly-${RUST_HOST_TRIPLE} \
@@ -221,6 +235,7 @@ ARG RUSTUP_HOME
 ARG HOME
 ARG RUSTFLAGS
 ARG RUST_VERSION_EXTERNAL_TYPES
+ARG RUST_VERSION_MSRV
 
 COPY --from=final-filesystem / /
 
@@ -230,5 +245,6 @@ ENV CARGO_HOME=${CARGO_HOME} \
     RUSTC_WRAPPER="sccache" \
     CARGO_TARGET_DIR=${HOME}/deps/target \
     RUST_VERSION_EXTERNAL_TYPES="${RUST_VERSION_EXTERNAL_TYPES}" \
+    RUST_VERSION_MSRV="${RUST_VERSION_MSRV}" \
     XDG_CACHE_HOME="${HOME}/.cache" \
     PATH=${CARGO_HOME}/bin:${RUSTUP_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

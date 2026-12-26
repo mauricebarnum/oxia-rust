@@ -3,6 +3,7 @@ name = "mauricebarnum-oxia-client"
 version = "0.1.0"
 publish = false
 edition.workspace = true
+rust-version.workspace = true
 license = "Apache-2.0"
 
 [dependencies]

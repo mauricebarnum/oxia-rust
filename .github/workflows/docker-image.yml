@@ -11,6 +11,7 @@ on:
       - "ext/oxia/**"
       - ".github/workflows/docker-image.yml"
       - ".github/workflows/rust-build.yml"
+      - ".github/workflows/rust-msrv-build.yml"
   workflow_dispatch:
   schedule:
     - cron: "13 3 * * 1" # weekly on Mondays at 03:13 UTC
@@ -124,11 +125,24 @@ jobs:
       diagnose_build_fingerprints: true
     secrets: inherit
 
+  validate-msrv:
+    needs: build-image
+    if: needs.build-image.outputs.image_changed == 'true'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/rust-msrv-build.yml
+    with:
+      image:
+        ghcr.io/${{ github.repository }}/rust-build@${{
+        needs.build-image.outputs.image_digest }}
+    secrets: inherit
+
   tag-latest:
-    needs: validate-image
+    needs: [validate-image, validate-msrv]
     if:
       github.ref == 'refs/heads/main' && needs.validate-image.result ==
-      'success'
+      'success' && needs.validate-msrv.result == 'success'
     runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
