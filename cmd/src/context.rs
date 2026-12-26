@@ -14,23 +14,26 @@
 
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use tokio::sync::OnceCell;
 
 use crate::client_lib::Client;
 use crate::client_lib::Result;
 use crate::client_lib::config;
 
 #[derive(Clone, Debug)]
-struct State {
-    client: Client,
-}
-
-#[derive(Clone, Debug)]
 pub struct Context {
-    state: Arc<Mutex<State>>,
+    config: Arc<config::Config>,
+    client: Arc<OnceCell<Client>>,
 }
 
 impl Context {
+    fn from_config(config: Arc<config::Config>) -> Self {
+        Self {
+            config,
+            client: Arc::new(OnceCell::new()),
+        }
+    }
+
     pub(super) fn new(cli: &crate::Cli, metrics: Option<&crate::metrics::MetricsOutput>) -> Self {
         let builder = config::Config::builder()
             .service_addr(cli.service_address.clone())
@@ -50,27 +53,22 @@ impl Context {
                 &cli.compress_accept,
             ));
 
-        let client = Client::new(builder.build());
-        Self {
-            state: Arc::new(Mutex::new(State { client })),
-        }
+        Self::from_config(builder.build())
     }
 
     pub async fn client(&self) -> Result<Client> {
-        let mut state = self.state.lock().await;
-        state.client.connect().await?;
-        Ok(state.client.clone())
+        self.client
+            .get_or_try_init(|| async {
+                let mut client = Client::new(Arc::clone(&self.config));
+                client.connect().await?;
+                Ok(client)
+            })
+            .await
+            .cloned()
     }
 
-    pub async fn make_subcontext(&self) -> Self {
-        let config = {
-            let state = self.state.lock().await;
-            Arc::clone(state.client.config())
-        };
-        let client = Client::new(config);
-        Self {
-            state: Arc::new(Mutex::new(State { client })),
-        }
+    pub fn make_subcontext(&self) -> Self {
+        Self::from_config(Arc::clone(&self.config))
     }
 }
 
@@ -84,9 +82,7 @@ mod tests {
 
     fn config_for_args(args: &[&str]) -> Arc<config::Config> {
         let cli = crate::Cli::try_parse_from(args).expect("CLI args should parse");
-        let ctx = Context::new(&cli, None);
-        let state = ctx.state.try_lock().expect("uncontended context state");
-        Arc::clone(state.client.config())
+        Context::new(&cli, None).config
     }
 
     #[test]
@@ -192,6 +188,26 @@ mod tests {
         assert_eq!(
             cfg_override.accept_compression(),
             CompressionCodecSet::EMPTY
+        );
+    }
+}
+
+#[cfg(test)]
+mod subcontext_tests {
+    use clap::Parser as _;
+
+    use super::*;
+
+    #[test]
+    fn make_subcontext_does_not_create_unconnected_client() {
+        let cli =
+            crate::Cli::try_parse_from(["oxia-cmd", "get", "key"]).expect("CLI args should parse");
+        let ctx = Context::new(&cli, None);
+        let sub = ctx.make_subcontext();
+
+        assert!(
+            sub.client.get().is_none_or(Client::is_connected),
+            "subcontext must not be created with an unconnected client"
         );
     }
 }

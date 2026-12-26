@@ -92,7 +92,7 @@ impl ShellCommand {
                             }
 
                             ShellCommands::Command(Commands::Shell(_)) => {
-                                let ctx = ctxts.last().unwrap().make_subcontext().await;
+                                let ctx = ctxts.last().unwrap().make_subcontext();
                                 ctxts.push(ctx);
                             }
 
