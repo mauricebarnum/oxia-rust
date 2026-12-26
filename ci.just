@@ -62,6 +62,8 @@ docker-build:
 docker-smoke: docker-build
     @echo "=== rustc ==="
     docker run --rm {{LOCAL_IMAGE}} rustc --version
+    @echo "=== rustc (MSRV) ==="
+    docker run --rm {{LOCAL_IMAGE}} sh -c 'rustc +"$RUST_VERSION_MSRV" --version'
     @echo "=== cargo nextest ==="
     docker run --rm {{LOCAL_IMAGE}} cargo nextest --version
     @echo "=== protoc ==="

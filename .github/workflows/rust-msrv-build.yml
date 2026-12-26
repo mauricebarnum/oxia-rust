@@ -1,0 +1,74 @@
+name: Rust MSRV Check (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: "/tmp/target-msrv"
+  SCCACHE_DIR: "/tmp/sccache"
+  RUSTC_WRAPPER: "sccache"
+  RUST_BACKTRACE: full
+  RUSTUP_AUTO_INSTALL: "0"
+
+jobs:
+  msrv:
+    runs-on: ubuntu-26.04-arm
+    container:
+      image: ${{ inputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: check-msrv-toolchain
+        run: |
+          if [ -z "${RUST_VERSION_MSRV:-}" ]; then
+            echo "::error::RUST_VERSION_MSRV is not set in the build image"
+            exit 1
+          fi
+          RUSTC_VERSION="$(rustc +"$RUST_VERSION_MSRV" --version)"
+          echo "$RUSTC_VERSION"
+          echo "RUSTC_HASH=$(printf '%s\n' "$RUSTC_VERSION" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: enable-sccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-${{ runner.os }}-msrv-${{ env.RUSTC_HASH }}
+          restore-keys: |
+            sccache-${{ runner.os }}-msrv-
+
+      - name: detect-vendored-build
+        id: vendored
+        run: |
+          vendored=false
+          if [ -f .cargo/config.toml ] && grep -q 'vendored-sources' .cargo/config.toml; then
+            vendored=true
+          fi
+          echo "vendored=${vendored}" >> "$GITHUB_OUTPUT"
+
+      - name: fetch-dependencies
+        if: steps.vendored.outputs.vendored == 'false'
+        run: |
+          cargo +"$RUST_VERSION_MSRV" update --dry-run --verbose
+          cargo +"$RUST_VERSION_MSRV" fetch --locked
+
+      - name: check-msrv
+        run:
+          cargo +"$RUST_VERSION_MSRV" check --profile ci-debug --frozen
+          --all-targets --all-features
+
+      - name: show-sccache-stats
+        run: sccache --show-stats

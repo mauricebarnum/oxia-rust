@@ -195,7 +195,7 @@ jobs:
           fi
 
           echo "Public API or dependencies changed. Running full check..."
-          cargo +"$RUST_VERSION_EXTERNAL_TYPES" check-external-types --all-features
+          ../build/check-external-types.sh --all-features
 
       - name: test
         timeout-minutes: 15
