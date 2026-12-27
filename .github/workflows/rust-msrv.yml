@@ -1,0 +1,36 @@
+name: Rust MSRV
+
+permissions:
+  contents: read
+  packages: read
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "build/Dockerfile"
+      - "build/Dockerfile.dockerignore"
+      - "build/cargo-config.toml"
+      - "ext/oxia.version"
+      - "ext/oxia/**"
+      - ".github/workflows/docker-image.yml"
+      - ".github/workflows/rust-build.yml"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    paths-ignore:
+      - "build/Dockerfile"
+      - "build/Dockerfile.dockerignore"
+      - "build/cargo-config.toml"
+      - "ext/oxia.version"
+      - "ext/oxia/**"
+      - ".github/workflows/docker-image.yml"
+      - ".github/workflows/rust-build.yml"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+jobs:
+  msrv:
+    uses: ./.github/workflows/rust-msrv-build.yml
+    with:
+      image: ghcr.io/${{ github.repository }}/rust-build:latest
+    secrets: inherit

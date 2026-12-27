@@ -16,6 +16,7 @@ on:
       - ".github/workflows/docker-image.yml"
       - ".github/workflows/rust-build.yml"
       - ".github/workflows/rust-msrv-build.yml"
+      - ".github/workflows/rust-msrv.yml"
   pull_request:
     paths-ignore:
       - "build/Dockerfile"
@@ -26,6 +27,7 @@ on:
       - ".github/workflows/docker-image.yml"
       - ".github/workflows/rust-build.yml"
       - ".github/workflows/rust-msrv-build.yml"
+      - ".github/workflows/rust-msrv.yml"
   workflow_dispatch:
     inputs:
       build_mode:
