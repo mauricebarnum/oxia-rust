@@ -136,7 +136,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY client/Cargo.toml client/Cargo.toml
 COPY cmd/Cargo.toml cmd/Cargo.toml
 COPY common/Cargo.toml common/Cargo.toml
+COPY common/build.rs common/build.rs
 COPY oxia-bin-util/Cargo.toml oxia-bin-util/Cargo.toml
+COPY oxia-bin-util/build.rs oxia-bin-util/build.rs
 RUN mkdir -p client/src client/benches cmd/src common/src oxia-bin-util/src && \
     touch client/src/lib.rs \
     client/benches/shard_lookup.rs \
